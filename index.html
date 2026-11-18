@@ -379,6 +379,7 @@ body.tv .rodape{display:none}
     <p class="subtitulo">Ranking por equipe</p>
     <div class="painel">
       <select id="mes" aria-label="Mês"></select>
+      <select id="praca" aria-label="Praça" hidden></select>
       <button id="recarregar" type="button">Atualizar</button>
       <button id="modoTv" type="button">📺 Modo TV</button>
       <button id="sairTv" class="sair-tv" type="button">sair do modo TV</button>
@@ -390,7 +391,7 @@ body.tv .rodape{display:none}
   <p class="carregando" id="carregando">Abrindo os portões da arena…</p>
 
   <div id="conteudo" hidden>
-    <h2 class="titulo-secao">Pódio geral</h2>
+    <h2 class="titulo-secao" id="tituloPodio">Pódio geral</h2>
     <section class="podio" id="podio"></section>
 
     <section class="duelo" id="duelo">
@@ -566,6 +567,8 @@ function identifica(nomeNorm) {
 }
 
 let VENDAS = [];
+let pracaTela = "";            // "" = todas as praças
+const daPraca = v => !pracaTela || v.praca === pracaTela;
 let TEM_PRACA = false;
 
 function processa(table) {
@@ -596,7 +599,8 @@ function processa(table) {
       comissao: iC >= 0 ? num(c[iC]) : 0,
       data: d,
       mes: d ? chaveMes(d) : "sem-data",
-      praca: iP >= 0 ? norm(c[iP] && (c[iP].f ?? c[iP].v)) : ""
+      praca: iP >= 0 ? norm(c[iP] && (c[iP].f ?? c[iP].v)) : "",
+      pracaNome: iP >= 0 ? (c[iP] && (c[iP].f ?? c[iP].v) || "").toString().trim() : ""
     };
   }).filter(Boolean);
 }
@@ -659,7 +663,7 @@ function diasUteis(ano, mes0, ateDia) {
 function soma(filtro) {
   const m = new Map();
   for (const v of VENDAS) {
-    if (!v.quem || !filtro(v)) continue;
+    if (!v.quem || !filtro(v) || !daPraca(v)) continue;
     const at = m.get(v.quem) || { vidas: 0, comissao: 0 };
     at.vidas += v.vidas; at.comissao += v.comissao;
     m.set(v.quem, at);
@@ -755,7 +759,7 @@ function pinta(mes) {
     const s = doMes.get(e.id) || { vidas: 0, comissao: 0 };
     const a = antes ? (antes.get(e.id) || { vidas: 0 }) : null;
     return { ...e, vidas: s.vidas, comissao: s.comissao, delta: a ? s.vidas - a.vidas : null,
-      meta: tudo ? 0 : metaPessoa(e.id),
+      meta: tudo || pracaTela ? 0 : metaPessoa(e.id),   // meta é do total, não por praça
       ciclo: e.certificacao ? vidasCertificacao(e, mes) : null };
   });
   const ordena = (x, y) => y.vidas - x.vidas || y.comissao - x.comissao || x.nome.localeCompare(y.nome);
@@ -797,7 +801,8 @@ function pinta(mes) {
   }
 
   /* equipes */
-  $("duelo").hidden = tudo;
+  $("duelo").hidden = tudo || !!pracaTela;
+  $("tituloPodio").textContent = pracaTela ? "Pódio · " + nomePraca() : "Pódio geral";
   for (const [time, suf] of [["candeia", "C"], ["esquadrao", "E"]]) {
     const lista = pessoas.filter(p => p.equipe === time).sort(ordena);
     const vidas = lista.reduce((s, v) => s + v.vidas, 0);
@@ -809,7 +814,7 @@ function pinta(mes) {
     $("vidas" + suf).textContent = fmt(vidas);
     $("de" + suf).textContent = meta ? ` / ${fmt(meta)}` : "";
     $("seta" + suf).innerHTML = seta(deltaTime);
-    $("leg" + suf).textContent = tudo ? "vidas no período" : "vidas no mês";
+    $("leg" + suf).textContent = (tudo ? "vidas no período" : "vidas no mês") + (pracaTela ? " · " + nomePraca() : "");
     $("com" + suf).textContent = brl(com);
     $("trilho" + suf).hidden = !meta;
     $("meta" + suf).style.width = Math.min(100, pct) + "%";
@@ -856,10 +861,27 @@ function pinta(mes) {
   }
 
   /* rodapé */
-  const fora = [...new Set(VENDAS.filter(v => !v.quem && (tudo || v.mes === mes)).map(v => v.original))];
-  const qtd = VENDAS.filter(v => tudo || v.mes === mes).length;
+  const fora = [...new Set(VENDAS.filter(v => !v.quem && daPraca(v) && (tudo || v.mes === mes)).map(v => v.original))];
+  const qtd = VENDAS.filter(v => daPraca(v) && (tudo || v.mes === mes)).length;
   $("rodape").innerHTML = `${qtd} vendas no período` +
     (fora.length ? `<br>Fora do ranking: ${fora.map(esc).join(", ")}` : "");
+}
+
+/* ---------- filtro de praça ---------- */
+function nomePraca() {
+  const v = VENDAS.find(x => x.praca === pracaTela);
+  return v ? v.pracaNome : pracaTela;
+}
+function montaPracas() {
+  const sel = $("praca");
+  const mapa = new Map();
+  for (const v of VENDAS) if (v.praca && !mapa.has(v.praca)) mapa.set(v.praca, v.pracaNome);
+  sel.hidden = !mapa.size;
+  sel.innerHTML = "";
+  sel.append(new Option("Todas as praças", ""));
+  [...mapa].sort((a, b) => a[1].localeCompare(b[1], "pt-BR")).forEach(([k, nome]) => sel.append(new Option(nome, k)));
+  if (pracaTela && !mapa.has(pracaTela)) pracaTela = "";
+  sel.value = pracaTela;
 }
 
 function montaMeses() {
@@ -887,6 +909,7 @@ async function carrega() {
     processa(table);
     METAS = tMetas;
     montaMeses();
+    montaPracas();
     $("carregando").hidden = true;
     pinta($("mes").value);
     const agora = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -946,6 +969,8 @@ function soltaConfete(time) {
 }
 
 $("mes").addEventListener("change", e => pinta(e.target.value));
+$("praca").addEventListener("change", e => { pracaTela = e.target.value; pinta($("mes").value); });
+{ const p = new URLSearchParams(location.search).get("praca"); if (p) pracaTela = norm(p); }   // ex.: ?praca=Sao Paulo Capital
 $("recarregar").addEventListener("click", carrega);
 setInterval(carrega, 5 * 60 * 1000);
 carrega();
