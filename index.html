@@ -489,6 +489,9 @@ const PADRAO = { equipe: "esquadrao", nivel: "Júnior", foto: "" };
 // Nomes que nunca aparecem no ranking (nem pela planilha, nem pela aba Metas)
 const EXCLUIR = ["pietra", "samuel"];
 
+// Saíram da equipe: só aparecem nos meses em que têm venda (a meta deles é ignorada)
+const SAIRAM = ["aguiar"];
+
 // Supervisor das duas equipes: fora da disputa, só aparece se tiver vida no mês
 const SUPERVISOR = { id: "jefferson", nome: "Jefferson", foto: "", busca: ["jefferson"] };
 
@@ -651,6 +654,7 @@ async function buscaMetas() {
   for (const c of linhas) {
     if (!c) continue;
     const bruto = c[iV] && (c[iV].f ?? c[iV].v);
+    if (casa(norm(bruto), SAIRAM)) continue;
     const id = identifica(norm(bruto), bruto);
     if (id) m.set(id, (m.get(id) || 0) + num(c[iM]));
   }
